@@ -1,0 +1,33 @@
+{
+  "name": "lamha",
+  "productName": "لمحة",
+  "version": "0.1.0",
+  "description": "لمحة — كاميرا بفلاتر فيلم، شغالة أوفلاين بالكامل",
+  "main": "main.js",
+  "author": "Elgonady",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^30.2.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.elgonady.lamha",
+    "productName": "لمحة",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "app/**/*"],
+    "win": {
+      "target": ["nsis", "portable"],
+      "icon": "app/icon-512.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "لمحة"
+    }
+  }
+}

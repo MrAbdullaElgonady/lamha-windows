@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#0a0a0c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="لمحة">
+<meta name="description" content="لمحة — كاميرا بفلاتر فيلم، شغالة أوفلاين بالكامل.">
+<title>لمحة</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <video id="cam" playsinline muted autoplay></video>
+    <div id="grainLayer"></div>
+    <div id="vignetteLayer"></div>
+    <div id="fadeLayer"></div>
+    <div id="grid3" class="hidden"><i></i><i></i><i></i><i></i></div>
+    <header id="top">
+      <div class="brand">لمحة<b>.</b></div>
+      <div class="top-actions">
+        <button id="btnGrid" class="icon" aria-label="خطوط الشبكة"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4h16v16H4z"/><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/></svg></button>
+        <button id="btnTimer" class="icon" aria-label="المؤقت"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.4 1.6M9.5 3.2h5"/></svg></button>
+      </div>
+    </header>
+    <div id="hint" class="hidden"></div>
+    <div id="countdown" class="hidden">3</div>
+    <div id="flash"></div>
+  </div>
+
+  <div id="bottom">
+    <div id="filters"></div>
+    <div class="shutter-row">
+      <button id="btnGallery" class="side" aria-label="صوري">
+        <img id="galleryThumb" alt="" style="display:none"><span id="galGlyph"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="6.5" width="17" height="13" rx="2"/><path d="M7 6.5 8.6 3.8h6.8L17 6.5"/><circle cx="12" cy="13" r="3.6"/></svg></span>
+      </button>
+      <button id="btnShutter" class="shutter" aria-label="التقاط" disabled><span></span></button>
+      <button id="btnFlip" class="side" aria-label="تبديل الكاميرا"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4.5V9h-4.5"/><circle cx="12" cy="12" r="2.4"/></svg></button>
+    </div>
+    <div class="intensity"><input id="intensity" type="range" min="0" max="100" value="100" aria-label="شدة الفلتر"></div>
+  </div>
+
+  <button id="installBtn" class="hidden">ثبّت لمحة على الجهاز</button>
+  <div id="toast" class="hidden"></div>
+
+  <section id="gallery" class="sheet hidden">
+    <div class="sheet-head"><h2>صوري</h2><button class="close" data-close="gallery">✕</button></div>
+    <div id="galGrid"></div>
+    <div id="galEmpty" class="hidden">لسه مفيش صور.<br>صوّر أول لمحة وهتلاقيها هنا.</div>
+  </section>
+
+  <section id="viewer" class="sheet hidden">
+    <div class="sheet-head"><h2 id="viewerDate"></h2><button class="close" data-close="viewer">✕</button></div>
+    <img id="viewerImg" alt="صورة من لمحة">
+    <div class="viewer-bar">
+      <button id="btnSave" class="btn primary">حفظ في الجهاز</button>
+      <button id="btnShare" class="btn hidden">مشاركة</button>
+      <button id="btnDelete" class="btn danger">حذف</button>
+    </div>
+  </section>
+
+  <section id="perm" class="sheet hidden">
+    <h2>محتاجين الكاميرا</h2>
+    <p>لمحة بتصوّر من كاميرا جهازك مباشرة. مفيش رفع لأي سيرفر، ومفيش نت مطلوب.</p>
+    <button id="btnAllow" class="btn primary">افتح الكاميرا</button>
+    <p class="perm-note" id="permNote">لو الكاميرا مش راضية تفتح، اتأكد إن المتصفح مسموح له بالكاميرا من إعدادات الجهاز.</p>
+  </section>
+</div>
+<script src="filters.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
