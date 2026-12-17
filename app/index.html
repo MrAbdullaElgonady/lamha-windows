@@ -2,13 +2,17 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
-<meta name="theme-color" content="#0a0a0c">
+<meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FAF8F3" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="لمحة">
-<meta name="description" content="لمحة — كاميرا بفلاتر فيلم، شغالة أوفلاين بالكامل.">
+<meta name="format-detection" content="telephone=no">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="لمحة — كاميرا بفلاتر لون حقيقية، شغالة أوفلاين بالكامل.">
 <title>لمحة</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -19,15 +23,14 @@
 <div id="app">
   <div id="stage">
     <video id="cam" playsinline muted autoplay></video>
-    <div id="grainLayer"></div>
-    <div id="vignetteLayer"></div>
-    <div id="fadeLayer"></div>
+    <canvas id="preview"></canvas>
     <div id="grid3" class="hidden"><i></i><i></i><i></i><i></i></div>
     <header id="top">
       <div class="brand">لمحة<b>.</b></div>
       <div class="top-actions">
-        <button id="btnGrid" class="icon" aria-label="خطوط الشبكة"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4h16v16H4z"/><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/></svg></button>
-        <button id="btnTimer" class="icon" aria-label="المؤقت"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.4 1.6M9.5 3.2h5"/></svg></button>
+        <button id="btnGrid" class="icon" aria-label="خطوط الشبكة"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4h16v16H4z"/><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/></svg></button>
+        <button id="btnTimer" class="icon" aria-label="المؤقت"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.4 1.6M9.5 3.2h5"/></svg></button>
+        <button id="btnSettings" class="icon" aria-label="الإعدادات"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.6v2.2M12 18.2v2.2M4.6 12H2.4M21.6 12h-2.2M6.8 6.8 5.2 5.2M18.8 18.8l-1.6-1.6M17.2 6.8l1.6-1.6M5.2 18.8l1.6-1.6"/></svg></button>
       </div>
     </header>
     <div id="hint" class="hidden"></div>
@@ -36,28 +39,39 @@
   </div>
 
   <div id="bottom">
+    <div class="strip-head"><span class="strip-title">الفلاتر</span><span id="intensityVal" class="strip-val">١٠٠٪</span></div>
     <div id="filters"></div>
+    <div class="intensity"><input id="intensity" type="range" min="0" max="100" value="100" aria-label="شدة الفلتر"></div>
     <div class="shutter-row">
       <button id="btnGallery" class="side" aria-label="صوري">
-        <img id="galleryThumb" alt="" style="display:none"><span id="galGlyph"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="6.5" width="17" height="13" rx="2"/><path d="M7 6.5 8.6 3.8h6.8L17 6.5"/><circle cx="12" cy="13" r="3.6"/></svg></span>
+        <img id="galleryThumb" alt="" style="display:none"><span id="galGlyph"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3.5" y="6.5" width="17" height="13" rx="2.4"/><path d="M7 6.5 8.6 3.8h6.8L17 6.5"/><circle cx="12" cy="13" r="3.6"/></svg></span>
       </button>
       <button id="btnShutter" class="shutter" aria-label="التقاط" disabled><span></span></button>
-      <button id="btnFlip" class="side" aria-label="تبديل الكاميرا"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4.5V9h-4.5"/><circle cx="12" cy="12" r="2.4"/></svg></button>
+      <button id="btnFlip" class="side" aria-label="تبديل الكاميرا"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4.5V9h-4.5"/><circle cx="12" cy="12" r="2.4"/></svg></button>
     </div>
-    <div class="intensity"><input id="intensity" type="range" min="0" max="100" value="100" aria-label="شدة الفلتر"></div>
   </div>
 
   <button id="installBtn" class="hidden">ثبّت لمحة على الجهاز</button>
   <div id="toast" class="hidden"></div>
 
+  <div id="iosHint" class="hidden">
+    <span>ثبّت لمحة على شاشتك: اضغط <b>مشاركة</b> ثم <b>إضافة إلى الشاشة الرئيسية</b></span>
+    <button id="iosHintClose" aria-label="إغلاق">✕</button>
+  </div>
+
   <section id="gallery" class="sheet hidden">
-    <div class="sheet-head"><h2>صوري</h2><button class="close" data-close="gallery">✕</button></div>
+    <div class="grab"></div>
+    <div class="sheet-head"><h2>صوري</h2><button class="close" data-close="gallery" aria-label="إغلاق">✕</button></div>
     <div id="galGrid"></div>
-    <div id="galEmpty" class="hidden">لسه مفيش صور.<br>صوّر أول لمحة وهتلاقيها هنا.</div>
+    <div id="galEmpty" class="empty hidden">
+      <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M8 6 9.6 3.4h4.8L16 6"/><circle cx="12" cy="13" r="4"/></svg>
+      <p>لسه مفيش صور.<br>صوّر أول لمحة وهتلاقيها هنا.</p>
+    </div>
   </section>
 
   <section id="viewer" class="sheet hidden">
-    <div class="sheet-head"><h2 id="viewerDate"></h2><button class="close" data-close="viewer">✕</button></div>
+    <div class="grab"></div>
+    <div class="sheet-head"><h2 id="viewerDate"></h2><button class="close" data-close="viewer" aria-label="إغلاق">✕</button></div>
     <img id="viewerImg" alt="صورة من لمحة">
     <div class="viewer-bar">
       <button id="btnSave" class="btn primary">حفظ في الجهاز</button>
@@ -66,13 +80,49 @@
     </div>
   </section>
 
-  <section id="perm" class="sheet hidden">
-    <h2>محتاجين الكاميرا</h2>
-    <p>لمحة بتصوّر من كاميرا جهازك مباشرة. مفيش رفع لأي سيرفر، ومفيش نت مطلوب.</p>
-    <button id="btnAllow" class="btn primary">افتح الكاميرا</button>
-    <p class="perm-note" id="permNote">لو الكاميرا مش راضية تفتح، اتأكد إن المتصفح مسموح له بالكاميرا من إعدادات الجهاز.</p>
+  <section id="settings" class="sheet hidden">
+    <div class="grab"></div>
+    <div class="sheet-head"><h2>الإعدادات</h2><button class="close" data-close="settings" aria-label="إغلاق">✕</button></div>
+    <div class="settings-body">
+      <div class="row">
+        <span class="row-label">الثيم</span>
+        <div class="seg" id="segTheme">
+          <button data-v="auto">تلقائي</button><button data-v="light">فاتح</button><button data-v="dark">غامق</button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="row-label">جودة الحفظ</span>
+        <div class="seg" id="segQuality">
+          <button data-v="high">عالية</button><button data-v="mid">متوسطة</button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="row-label">شبكة التسهيل</span>
+        <div class="seg" id="segGrid">
+          <button data-v="off">مقفولة</button><button data-v="on">شغالة</button>
+        </div>
+      </div>
+      <p class="settings-note">كل حاجة بتتحصل على جهازك. مفيش رفع، مفيش حساب، مفيش نت.</p>
+      <p class="settings-ver">لمحة · ١٫١</p>
+    </div>
   </section>
+
+  <section id="perm" class="sheet hidden">
+    <div class="perm-card">
+      <svg viewBox="0 0 100 100" width="64" height="64" aria-hidden="true"><path d="M14 50 C 27 29.5 73 29.5 86 50 C 73 70.5 27 70.5 14 50 Z" fill="none" stroke="currentColor" stroke-width="6.6" stroke-linejoin="round"/><circle cx="50" cy="50" r="14.6" fill="var(--accent)"/><circle cx="50" cy="50" r="5.2" fill="var(--bg)"/></svg>
+      <h2>محتاجين الكاميرا</h2>
+      <p>لمحة بتصوّر من كاميرا جهازك مباشرة. مفيش رفع لأي سيرفر، ومفيش نت مطلوب.</p>
+      <button id="btnAllow" class="btn primary">افتح الكاميرا</button>
+      <p class="perm-note" id="permNote">لو الكاميرا مش راضية تفتح، اتأكد إن المتصفح مسموح له بالكاميرا من إعدادات الجهاز.</p>
+    </div>
+  </section>
+
+  <div id="splash">
+    <svg viewBox="0 0 100 100" width="86" height="86" aria-hidden="true"><path d="M14 50 C 27 29.5 73 29.5 86 50 C 73 70.5 27 70.5 14 50 Z" fill="none" stroke="currentColor" stroke-width="6.6" stroke-linejoin="round"/><circle cx="50" cy="50" r="14.6" fill="var(--accent)"/><circle cx="50" cy="50" r="5.2" fill="var(--bg)"/><path d="M72 21 l2.2 5.8 5.8 2.2 -5.8 2.2 -2.2 5.8 -2.2 -5.8 -5.8 -2.2 5.8 -2.2 Z" fill="var(--accent)"/></svg>
+    <div class="splash-name">لمحة</div>
+  </div>
 </div>
+<script src="filters.data.js"></script>
 <script src="filters.js"></script>
 <script src="store.js"></script>
 <script src="app.js"></script>

@@ -1,175 +1,219 @@
-/* لمحة — تعريف الفلاتر ومحرّك المعالجة */
+/* لمحة — محرّك الفلاتر: تدريج لوني حقيقي على البكسل (مصفوفة 4×5 + حبيبات + فينييت).
+   نفس المحرّك بيرسم المعاينة والصورة المحفوظة، فاللي بتشوفه هو اللي بيتحفظ بالظبط. */
 (function (global) {
   'use strict';
 
-  // كل فلتر: f = عوامل CSS filter، tint = طبقة لون، grain/vignette/fade/bloom = شدة 0..1
-  var FILTERS = [
-    { id: 'none',    name: 'أصلي',        f: {}, tint: null, tintA: 0, grain: 0,    vignette: 0,    fade: 0,    bloom: 0 },
-    { id: 'k400',    name: 'فيلم ٤٠٠',   f: { brightness: 1.02, contrast: 1.12, saturate: 1.18 }, tint: '#ffd9a0', tintA: .10, grain: .28, vignette: .22, fade: 0,    bloom: .14 },
-    { id: 'portra',  name: 'بورتريه',     f: { brightness: 1.06, contrast: .96,  saturate: .92 },  tint: '#ffcdb0', tintA: .14, grain: .16, vignette: .18, fade: .06,  bloom: .10 },
-    { id: 'bw',      name: 'أبيض وأسود',  f: { grayscale: 1, brightness: 1.02, contrast: 1.18 },   tint: null,      tintA: 0,   grain: .42, vignette: .30, fade: 0,    bloom: .06 },
-    { id: 'cinema',  name: 'سينما',       f: { contrast: 1.10, saturate: .95 },                   tint: '#9fd0e0', tintA: .12, grain: .20, vignette: .35, fade: .08,  bloom: .18 },
-    { id: 'salma75', name: 'سبعينات',     f: { brightness: 1.04, contrast: .88, saturate: .82 },  tint: '#ffe0a8', tintA: .20, grain: .30, vignette: .25, fade: .22,  bloom: .12 },
-    { id: 'night',   name: 'ليلي',        f: { brightness: 1.12, contrast: 1.05, saturate: .80 }, tint: '#7aa8ff', tintA: .14, grain: .34, vignette: .45, fade: .05,  bloom: .20 },
-    { id: 'old',     name: 'قديم',        f: { sepia: .55, contrast: 1.08, saturate: .70 },       tint: '#e8c89a', tintA: .18, grain: .50, vignette: .50, fade: .20,  bloom: .08 },
-    { id: 'pastel',  name: 'باستيل',      f: { brightness: 1.10, contrast: .90, saturate: 1.05 }, tint: '#ffd7ee', tintA: .12, grain: .12, vignette: .10, fade: .18,  bloom: .14 },
-    { id: 'sharp',   name: 'حاد',         f: { brightness: .98, contrast: 1.22, saturate: 1.10 }, tint: null,      tintA: 0,   grain: .10, vignette: .12, fade: 0,    bloom: 0 },
-    { id: 'warm',    name: 'دافئ',        f: { brightness: 1.04, contrast: 1.05, saturate: 1.12 }, tint: '#ffb85c', tintA: .16, grain: .20, vignette: .20, fade: .04,  bloom: .12 },
-    { id: 'cool',    name: 'بارد',        f: { contrast: 1.08, saturate: .90 },                   tint: '#6f8fff', tintA: .16, grain: .20, vignette: .25, fade: .04,  bloom: .10 }
-  ];
+  var DATA = global.LamhaFilterData || [];
+  var FILTERS = DATA.map(function (f) {
+    return { id: f.id, name: f.name, m: f.m, grain: f.grain || 0, vignette: f.vignette || 0 };
+  });
 
-  function lerp(a, b, k) { return a + (b - a) * k; }
+  var IDENT = [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0];
 
-  // يبني نص CSS filter من الفلتر مع شدة k (0..1)
-  function cssFilter(filter, k) {
-    if (!filter || k <= 0) return 'none';
-    var f = filter.f || {};
-    var parts = [];
-    var def = { grayscale: 0, sepia: 0, brightness: 1, contrast: 1, saturate: 1, hueRotate: 0 };
-    var order = ['grayscale', 'sepia', 'brightness', 'contrast', 'saturate', 'hueRotate'];
-    for (var i = 0; i < order.length; i++) {
-      var key = order[i];
-      if (f[key] === undefined) continue;
-      var v = lerp(def[key], f[key], k);
-      var unit = (key === 'hueRotate') ? 'deg' : '';
-      parts.push(key.replace('Rotate', '-rotate') + '(' + (Math.round(v * 1000) / 1000) + unit + ')');
+  /* ---------- المصفوفة بعد خلطها بالشدة (0..1) ---------- */
+  function matrixFor(filter, k) {
+    if (!filter || k === undefined || k === null) k = 1;
+    if (k >= 1) return filter.m;
+    if (k <= 0) return IDENT;
+    var a = filter.m, out = new Array(20);
+    for (var i = 0; i < 20; i++) out[i] = IDENT[i] + (a[i] - IDENT[i]) * k;
+    return out;
+  }
+
+  /* ---------- حبيبات ثابتة (نفس النمط كل مرة) ---------- */
+  var GRAIN_TILE = 128;
+  var grainTile = null;
+  function grainTable() {
+    if (grainTile) return grainTile;
+    var n = GRAIN_TILE * GRAIN_TILE;
+    var t = new Float32Array(n);
+    var seed = 20260117;
+    for (var i = 0; i < n; i++) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      t[i] = (seed / 0x7fffffff) * 2 - 1;
     }
-    return parts.length ? parts.join(' ') : 'none';
+    grainTile = t;
+    return t;
   }
 
-  // طبقات الشدة (لون/حبيبات/فينييت/بهتان/هالة) مع شدة k
-  function layers(filter, k) {
-    var b = filter || { tint: null, tintA: 0, grain: 0, vignette: 0, fade: 0, bloom: 0 };
-    return {
-      tint: b.tint,
-      tintA: (b.tintA || 0) * k,
-      grain: (b.grain || 0) * k,
-      vignette: (b.vignette || 0) * k,
-      fade: (b.fade || 0) * k,
-      bloom: (b.bloom || 0) * k
-    };
-  }
-
-  // نسيج حبيبات فيلم كـ data URL
-  var grainCache = null;
-  function grainUrl() {
-    if (grainCache) return grainCache;
-    var size = 180;
-    var c = document.createElement('canvas');
-    c.width = c.height = size;
-    var ctx = c.getContext('2d');
-    var img = ctx.createImageData(size, size);
-    for (var i = 0; i < img.data.length; i += 4) {
-      var v = 128 + (Math.random() - 0.5) * 255;
-      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
-      img.data[i + 3] = 255;
+  /* ---------- فينييت: جدول قيم حسب نصف القطر ---------- */
+  var VIG_N = 512;
+  var vigTable = null;
+  function vignetteTable() {
+    if (vigTable) return vigTable;
+    var t = new Float32Array(VIG_N);
+    for (var i = 0; i < VIG_N; i++) {
+      var r = i / (VIG_N - 1);
+      // من 0.32 (جوّه، من غير تأثير) لـ0.72 (برّه، أقوى حاجة)
+      var a = (r - 0.32) / (0.72 - 0.32);
+      if (a <= 0) t[i] = 0;
+      else if (a >= 1) t[i] = 1;
+      else t[i] = a * a * (3 - 2 * a);
     }
-    ctx.putImageData(img, 0, 0);
-    grainCache = c.toDataURL('image/png');
-    return grainCache;
+    vigTable = t;
+    return t;
   }
 
-  var grainImg = null;
-  function grainImage() {
-    if (grainImg) return grainImg;
-    grainImg = new Image();
-    grainImg.src = grainUrl();
-    return grainImg;
-  }
+  /* ---------- التدريج على البكسل ---------- */
+  function grade(data, w, h, filter, k) {
+    var m = matrixFor(filter, k);
+    var m0 = m[0], m1 = m[1], m2 = m[2], m4 = m[4];
+    var m5 = m[5], m6 = m[6], m7 = m[7], m9 = m[9];
+    var m10 = m[10], m11 = m[11], m12 = m[12], m14 = m[14];
+    var grain = (filter ? filter.grain : 0) * k;
+    var vig = (filter ? filter.vignette : 0) * k;
+    var grainAmp = grain > 0 ? grain * 34 : 0;
+    var vigAmp = vig > 0 ? vig * 0.85 : 0;
 
-  var supportsCtxFilter = (function () {
-    try {
-      var c = document.createElement('canvas').getContext('2d');
-      c.filter = 'grayscale(1)';
-      return c.filter === 'grayscale(1)';
-    } catch (e) { return false; }
-  })();
+    var plain = (m0 === 1 && m1 === 0 && m2 === 0 && m4 === 0 &&
+                 m5 === 0 && m6 === 1 && m7 === 0 && m9 === 0 &&
+                 m10 === 0 && m11 === 0 && m12 === 1 && m14 === 0);
 
-  // بديل حسابي لما المتصفح ميدعمش ctx.filter (Safari القديم)
-  function pixelFallback(ctx, w, h, f, k) {
-    var o = f.f || {};
-    var b = lerp(1, o.brightness || 1, k), c = lerp(1, o.contrast || 1, k);
-    var s = lerp(1, o.saturate || 1, k), sep = lerp(0, o.sepia || 0, k), gs = lerp(0, o.grayscale || 0, k);
-    if (b === 1 && c === 1 && s === 1 && sep === 0 && gs === 0) return;
-    var d = ctx.getImageData(0, 0, w, h), p = d.data;
-    for (var i = 0; i < p.length; i += 4) {
-      var r = (p[i] - 128) * c + 128, g = (p[i + 1] - 128) * c + 128, bl = (p[i + 2] - 128) * c + 128;
-      r *= b; g *= b; bl *= b;
-      if (gs > 0) { var l = .2126 * r + .7152 * g + .0722 * bl; r += (l - r) * gs; g += (l - g) * gs; bl += (l - bl) * gs; }
-      if (s !== 1) { var gr = .2126 * r + .7152 * g + .0722 * bl; r = gr + (r - gr) * s; g = gr + (g - gr) * s; bl = gr + (bl - gr) * s; }
-      if (sep > 0) {
-        var sr = .393 * r + .769 * g + .189 * bl, sg = .349 * r + .686 * g + .168 * bl, sb = .272 * r + .534 * g + .131 * bl;
-        r += (sr - r) * sep; g += (sg - g) * sep; bl += (sb - bl) * sep;
+    var gt = grainAmp > 0 ? grainTable() : null;
+    var vt = vigAmp > 0 ? vignetteTable() : null;
+
+    var cx = w / 2, cy = h / 2;
+    var maxR = Math.max(w, h) * 0.72;
+    var invMaxR2 = 1 / (maxR * maxR);
+    var T = GRAIN_TILE, TM = T - 1;
+    // حجم الحبيبات يتحجّم مع الصورة، فشكلها يبقى واحد في المعاينة والصورة المحفوظة
+    var gs = Math.max(1, Math.round(Math.max(w, h) / 720));
+    var gsInv = 1 / gs;
+
+    for (var y = 0; y < h; y++) {
+      var rowBase = y * w * 4;
+      var dy = y - cy;
+      var dy2 = dy * dy;
+      var gRow = gt ? ((((y * gsInv) | 0) & TM) << 7) : 0;
+      var rowVig = 0;
+      if (vt) {
+        var t2 = (dy2) * invMaxR2;
+        var ti = (t2 * (VIG_N - 1)) | 0;
+        if (ti > VIG_N - 1) ti = VIG_N - 1;
+        rowVig = vt[ti];
       }
-      p[i] = r < 0 ? 0 : r > 255 ? 255 : r;
-      p[i + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
-      p[i + 2] = bl < 0 ? 0 : bl > 255 ? 255 : bl;
+      for (var x = 0; x < w; x++) {
+        var i = rowBase + x * 4;
+        var r = data[i], g = data[i + 1], b = data[i + 2];
+
+        if (!plain) {
+          var nr = m0 * r + m1 * g + m2 * b + m4;
+          var ng = m5 * r + m6 * g + m7 * b + m9;
+          var nb = m10 * r + m11 * g + m12 * b + m14;
+          r = nr; g = ng; b = nb;
+        }
+
+        if (gt) {
+          var noise = gt[gRow + (((x * gsInv) | 0) & TM)] * grainAmp;
+          r += noise; g += noise; b += noise;
+        }
+
+        if (vt) {
+          var dx = x - cx;
+          var rr = (dy2 + dx * dx) * invMaxR2;
+          var idx = (rr * (VIG_N - 1)) | 0;
+          if (idx > VIG_N - 1) idx = VIG_N - 1;
+          var f = 1 - vigAmp * vt[idx];
+          r *= f; g *= f; b *= f;
+        }
+
+        data[i] = r; data[i + 1] = g; data[i + 2] = b;
+      }
     }
-    ctx.putImageData(d, 0, 0);
   }
 
-  // المعالجة الكاملة: يرسم المصدر (فيديو/صورة) على الكانفس بالفلاتر والطبقات
+  /* ---------- رسم المصدر مع الفلتر (نفس المسار للمعاينة والالتقاط) ---------- */
   function renderFiltered(ctx, src, w, h, filter, k, opts) {
     opts = opts || {};
-    var L = layers(filter, k);
-    var canFilter = supportsCtxFilter && !opts.forceFallback;
-    var cr = opts.crop;
-    function drawSrc(c, dx, dy, dw, dh) {
-      if (cr) c.drawImage(src, cr.sx, cr.sy, cr.sw, cr.sh, dx, dy, dw, dh);
-      else c.drawImage(src, dx, dy, dw, dh);
-    }
-
-    if (canFilter && L.bloom > 0) {
-      ctx.globalCompositeOperation = 'screen';
-      ctx.globalAlpha = Math.min(.7, L.bloom * .6);
-      ctx.filter = 'blur(' + Math.max(3, Math.round(Math.max(w, h) * .012)) + 'px) brightness(1.12)';
-      drawSrc(ctx, 0, 0, w, h);
-      ctx.filter = 'none';
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = 1;
-    }
-    if (canFilter) ctx.filter = cssFilter(filter, k);
+    var sw = src.videoWidth || src.naturalWidth || src.width;
+    var sh = src.videoHeight || src.naturalHeight || src.height;
+    var crop = opts.crop;
     ctx.save();
+    ctx.clearRect(0, 0, w, h);
     if (opts.mirror) { ctx.translate(w, 0); ctx.scale(-1, 1); }
-    drawSrc(ctx, 0, 0, w, h);
+    if (crop) ctx.drawImage(src, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, w, h);
+    else ctx.drawImage(src, 0, 0, w, h);
     ctx.restore();
-    if (canFilter) ctx.filter = 'none';
-    else pixelFallback(ctx, w, h, filter, k);
+    var img = ctx.getImageData(0, 0, w, h);
+    grade(img.data, w, h, filter, k);
+    ctx.putImageData(img, 0, 0);
+    return ctx;
+  }
 
-    if (L.tint && L.tintA > 0) {
-      ctx.globalCompositeOperation = 'soft-light';
-      ctx.globalAlpha = Math.min(.9, L.tintA + L.fade);
-      ctx.fillStyle = L.tint; ctx.fillRect(0, 0, w, h);
-    } else if (L.fade > 0) {
-      ctx.globalCompositeOperation = 'soft-light';
-      ctx.globalAlpha = L.fade;
-      ctx.fillStyle = '#f6e7c8'; ctx.fillRect(0, 0, w, h);
-    }
-    if (L.grain > 0) {
-      var gi = grainImage();
-      if (gi.complete && gi.naturalWidth) {
-        var pat = ctx.createPattern(gi, 'repeat');
-        if (pat) {
-          ctx.globalCompositeOperation = 'overlay';
-          ctx.globalAlpha = Math.min(.8, L.grain * .55);
-          ctx.fillStyle = pat; ctx.fillRect(0, 0, w, h);
-        }
+  /* ---------- معاينة حيّة ---------- */
+  var preview = { raf: 0, canvas: null, video: null, opts: null, frames: 0, ms: 0, fps: 0 };
+
+  function fitCanvas(canvas, cap) {
+    var r = canvas.getBoundingClientRect();
+    var dpr = Math.min(global.devicePixelRatio || 1, 2);
+    var w = Math.max(1, Math.round((r.width || 360) * dpr));
+    var h = Math.max(1, Math.round((r.height || 480) * dpr));
+    var s = Math.min(1, cap / Math.max(w, h));
+    w = Math.max(1, Math.round(w * s));
+    h = Math.max(1, Math.round(h * s));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    return { w: w, h: h };
+  }
+
+  function startPreview(video, canvas, opts) {
+    preview.video = video;
+    preview.canvas = canvas;
+    preview.opts = opts || {};
+    if (preview.raf) return;
+    var ctx = canvas.getContext('2d', { willReadFrequently: true });
+    var last = 0;
+    function frame(now) {
+      preview.raf = requestAnimationFrame(frame);
+      if (!video || video.readyState < 2 || !video.videoWidth) return;
+      var size = fitCanvas(canvas, preview.opts.cap || 900);
+      var vw = video.videoWidth, vh = video.videoHeight;
+      var scale = Math.max(size.w / vw, size.h / vh);
+      var dw = vw * scale, dh = vh * scale;
+      var crop = {
+        sx: Math.max(0, (vw - size.w / scale) / 2),
+        sy: Math.max(0, (vh - size.h / scale) / 2),
+        sw: Math.min(vw, size.w / scale),
+        sh: Math.min(vh, size.h / scale)
+      };
+      var t0 = now || 0;
+      ctx.save();
+      if (preview.opts.mirror && preview.opts.mirror()) { ctx.translate(size.w, 0); ctx.scale(-1, 1); }
+      ctx.drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, size.w, size.h);
+      ctx.restore();
+      var img = ctx.getImageData(0, 0, size.w, size.h);
+      var f = preview.opts.filter ? preview.opts.filter() : null;
+      var k = preview.opts.intensity ? preview.opts.intensity() : 1;
+      grade(img.data, size.w, size.h, f, k);
+      ctx.putImageData(img, 0, 0);
+      if (last) {
+        var dt = (now || 0) - last;
+        preview.ms = preview.ms * 0.9 + dt * 0.1;
+        preview.fps = preview.ms > 0 ? Math.round(1000 / preview.ms) : 0;
       }
+      last = now || 0;
+      preview.frames++;
+      if (preview.opts.onFrame) preview.opts.onFrame();
+      void dw; void dh;
     }
-    if (L.vignette > 0) {
-      var rg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * .32, w / 2, h / 2, Math.max(w, h) * .72);
-      rg.addColorStop(0, 'rgba(0,0,0,0)');
-      rg.addColorStop(1, 'rgba(0,0,0,' + (.85 * L.vignette) + ')');
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = 1; ctx.fillStyle = rg; ctx.fillRect(0, 0, w, h);
-    }
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 1;
+    preview.raf = requestAnimationFrame(frame);
+  }
+
+  function stopPreview() {
+    if (preview.raf) cancelAnimationFrame(preview.raf);
+    preview.raf = 0;
   }
 
   global.LamhaFilters = {
-    list: FILTERS, cssFilter: cssFilter, layers: layers,
-    grainUrl: grainUrl, grainImage: grainImage,
-    renderFiltered: renderFiltered, supportsCtxFilter: supportsCtxFilter, pixelFallback: pixelFallback
+    list: FILTERS,
+    matrixFor: matrixFor,
+    grade: grade,
+    renderFiltered: renderFiltered,
+    startPreview: startPreview,
+    stopPreview: stopPreview,
+    previewStats: preview,
+    byId: function (id) {
+      for (var i = 0; i < FILTERS.length; i++) if (FILTERS[i].id === id) return FILTERS[i];
+      return FILTERS[0];
+    }
   };
 })(window);

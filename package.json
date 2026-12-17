@@ -1,8 +1,8 @@
 {
   "name": "lamha",
   "productName": "لمحة",
-  "version": "0.1.0",
-  "description": "لمحة — كاميرا بفلاتر فيلم، شغالة أوفلاين بالكامل",
+  "version": "0.2.0",
+  "description": "لمحة — كاميرا بفلاتر لون حقيقية، شغالة أوفلاين بالكامل",
   "main": "main.js",
   "author": "Elgonady",
   "license": "UNLICENSED",
@@ -17,10 +17,18 @@
   "build": {
     "appId": "com.elgonady.lamha",
     "productName": "لمحة",
-    "directories": { "output": "dist" },
-    "files": ["main.js", "app/**/*"],
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "app/**/*"
+    ],
     "win": {
-      "target": ["nsis", "portable"],
+      "target": [
+        "nsis",
+        "portable"
+      ],
       "icon": "app/icon-512.png"
     },
     "nsis": {
