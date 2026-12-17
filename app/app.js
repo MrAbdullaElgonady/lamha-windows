@@ -3,15 +3,20 @@
   'use strict';
   var F = window.LamhaFilters, Store = window.LamhaStore;
   var $ = function (id) { return document.getElementById(id); };
-  var cam = $('cam'), grainLayer = $('grainLayer'), vigLayer = $('vignetteLayer'), fadeLayer = $('fadeLayer');
+  var cam = $('cam');
   var btnShutter = $('btnShutter'), btnFlip = $('btnFlip'), btnGallery = $('btnGallery'), btnGrid = $('btnGrid');
   var btnTimer = $('btnTimer'), galGrid = $('galGrid'), galEmpty = $('galEmpty'), galleryThumb = $('galleryThumb');
   var galGlyph = $('galGlyph'), viewerImg = $('viewerImg'), viewerDate = $('viewerDate');
   var intensityEl = $('intensity'), toastEl = $('toast'), permEl = $('perm'), permNote = $('permNote');
   var hintEl = $('hint'), countdownEl = $('countdown'), flashEl = $('flash'), installBtn = $('installBtn');
 
+  var ua = navigator.userAgent || '';
+  var isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var isStandalone = !!(navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
+
   var state = {
     filterId: 'k400', intensity: 1, timer: 0, grid: false,
+    theme: 'auto', quality: 'high',
     facing: 'environment', stream: null, current: null, shots: [], urls: []
   };
   var filter = F.list[1];
@@ -25,6 +30,8 @@
       if (typeof p.intensity === 'number') state.intensity = p.intensity;
       if (typeof p.timer === 'number') state.timer = p.timer;
       if (typeof p.grid === 'boolean') state.grid = p.grid;
+      if (p.theme === 'auto' || p.theme === 'light' || p.theme === 'dark') state.theme = p.theme;
+      if (p.quality === 'high' || p.quality === 'mid') state.quality = p.quality;
       if (p.facing === 'user' || p.facing === 'environment') state.facing = p.facing;
     } catch (e) {}
   }
@@ -32,9 +39,48 @@
     try {
       localStorage.setItem('lamha-prefs', JSON.stringify({
         filterId: state.filterId, intensity: state.intensity,
-        timer: state.timer, grid: state.grid, facing: state.facing
+        timer: state.timer, grid: state.grid, facing: state.facing,
+        theme: state.theme, quality: state.quality
       }));
     } catch (e) {}
+  }
+
+  /* ---------- الثيم والإعدادات ---------- */
+  function applyTheme() {
+    var root = document.documentElement;
+    if (state.theme === 'auto') root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', state.theme);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      var dark = state.theme === 'dark' ||
+        (state.theme === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      meta.setAttribute('content', dark ? '#0B0B0D' : '#FAF8F3');
+    }
+    syncSeg('segTheme', state.theme);
+  }
+  function syncSeg(id, value) {
+    var wrap = $(id);
+    if (!wrap) return;
+    Array.prototype.forEach.call(wrap.children, function (b) {
+      b.classList.toggle('on', b.getAttribute('data-v') === value);
+    });
+  }
+  function bindSeg(id, onPick) {
+    var wrap = $(id);
+    if (!wrap) return;
+    Array.prototype.forEach.call(wrap.children, function (b) {
+      b.addEventListener('click', function () {
+        onPick(b.getAttribute('data-v'));
+        savePrefs();
+      });
+    });
+  }
+  function arNum(n) {
+    return String(n).replace(/[0-9]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'[+d]; });
+  }
+  function syncIntensityLabel() {
+    var el = $('intensityVal');
+    if (el) el.textContent = arNum(Math.round(state.intensity * 100)) + '٪';
   }
 
   /* ---------- أدوات ---------- */
@@ -57,26 +103,17 @@
 
   /* ---------- الفلاتر على المعاينة ---------- */
   function applyPreview() {
-    var k = state.intensity;
-    cam.style.filter = F.cssFilter(filter, k);
+    // المعاينة بتترسم بنفس محرّك الفلتر اللي بيرسم الصورة المحفوظة — مش CSS فوق الفيديو
     cam.classList.toggle('mirror', state.facing === 'user');
-    var L = F.layers(filter, k);
-    if (L.grain > 0) {
-      grainLayer.style.backgroundImage = 'url(' + F.grainUrl() + ')';
-      grainLayer.style.opacity = String(Math.min(.75, L.grain * .55));
-    } else {
-      grainLayer.style.opacity = '0';
-    }
-    vigLayer.style.opacity = String(L.vignette);
-    if (L.tint && L.tintA > 0) {
-      fadeLayer.style.background = L.tint;
-      fadeLayer.style.opacity = String(Math.min(.9, L.tintA + L.fade));
-    } else if (L.fade > 0) {
-      fadeLayer.style.background = '#f6e7c8';
-      fadeLayer.style.opacity = String(L.fade);
-    } else {
-      fadeLayer.style.opacity = '0';
-    }
+    var prev = $('preview');
+    if (!prev) return;
+    prev.classList.add('live');
+    F.startPreview(cam, prev, {
+      cap: 900,
+      filter: function () { return filter; },
+      intensity: function () { return state.intensity; },
+      mirror: function () { return state.facing === 'user'; }
+    });
   }
 
   /* ---------- شرائط الفلاتر ---------- */
@@ -92,33 +129,21 @@
   function paintThumb(canvas, f) {
     var ctx = canvas.getContext('2d');
     var size = canvas.width;
-    ctx.save();
-    ctx.filter = supportsCtxFilter ? F.cssFilter(f, 1) : 'none';
     if (cam.readyState >= 2 && cam.videoWidth) {
       var vw = cam.videoWidth, vh = cam.videoHeight;
-      var s = Math.max(size / vw, size / vh);
-      var dw = vw * s, dh = vh * s;
-      ctx.drawImage(cam, (size - dw) / 2, (size - dh) / 2, dw, dh);
+      var sc = Math.max(size / vw, size / vh);
+      var cw = size / sc, ch = size / sc;
+      F.renderFiltered(ctx, cam, size, size, f, 1, {
+        crop: { sx: (vw - cw) / 2, sy: (vh - ch) / 2, sw: cw, sh: ch }
+      });
     } else {
       placeholderSource(ctx, size);
+      var img = ctx.getImageData(0, 0, size, size);
+      F.grade(img.data, size, size, f, 1);
+      ctx.putImageData(img, 0, 0);
     }
-    ctx.restore();
-    var L = F.layers(f, 1);
-    if (L.tint && L.tintA > 0) {
-      ctx.globalCompositeOperation = 'soft-light';
-      ctx.globalAlpha = Math.min(.9, L.tintA + L.fade);
-      ctx.fillStyle = L.tint; ctx.fillRect(0, 0, size, size);
-    }
-    if (L.vignette > 0) {
-      var rg = ctx.createRadialGradient(size / 2, size / 2, size * .3, size / 2, size / 2, size * .75);
-      rg.addColorStop(0, 'rgba(0,0,0,0)');
-      rg.addColorStop(1, 'rgba(0,0,0,' + (.85 * L.vignette) + ')');
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = 1; ctx.fillStyle = rg; ctx.fillRect(0, 0, size, size);
-    }
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 1;
   }
+
   function buildChips() {
     var wrap = $('filters');
     wrap.innerHTML = '';
@@ -162,6 +187,9 @@
       state.stream = null;
     }
     cam.classList.remove('live');
+    var prev = $('preview');
+    if (prev) prev.classList.remove('live');
+    F.stopPreview();
     btnShutter.disabled = true;
   }
   function showPerm(msg) {
@@ -189,6 +217,12 @@
         cam.classList.add('live');
         permEl.classList.add('hidden');
         btnShutter.disabled = false;
+        applyPreview();
+        if (isIOS) {
+          setTimeout(function () {
+            if (!cam.videoWidth) showPerm('دوس «افتح الكاميرا» عشان iOS يسمح بالكاميرا.');
+          }, 1500);
+        }
         setTimeout(repaintChips, 260);
         return true;
       }).catch(function (err) {
@@ -209,7 +243,6 @@
   }
 
   /* ---------- التقاط ---------- */
-  var supportsCtxFilter = F.supportsCtxFilter;
   function grabFrame() {
     var vw = cam.videoWidth || 1280, vh = cam.videoHeight || 720;
     var stage = $('stage');
@@ -247,9 +280,10 @@
       }).catch(function () { toast('مش قادر أكتب في التخزين المحلي'); });
       btnShutter.disabled = false;
     };
-    if (canvas.toBlob) canvas.toBlob(done, 'image/jpeg', 0.92);
+    var q = state.quality === 'mid' ? 0.8 : 0.92;
+    if (canvas.toBlob) canvas.toBlob(done, 'image/jpeg', q);
     else {
-      var data = canvas.toDataURL('image/jpeg', 0.92);
+      var data = canvas.toDataURL('image/jpeg', q);
       var bin = atob(data.split(',')[1]);
       var arr = new Uint8Array(bin.length);
       for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
@@ -326,11 +360,27 @@
     if (!s) return;
     var file = new File([s.blob], fileName(s), { type: 'image/jpeg' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      navigator.share({ files: [file], title: 'لمحة' }).catch(function () { downloadFallback(s); });
+      navigator.share({ files: [file], title: 'لمحة' }).catch(function () {
+        if (isIOS) iosSaveHint(s); else downloadFallback(s);
+      });
       return;
     }
+    if (isIOS) { iosSaveHint(s); return; }
     downloadFallback(s);
   }
+  function iosSaveHint(s) {
+    // آيفون: مفيش تنزيل مباشر للمعرض — بنفتح الصورة في تاب ونقولله اضغط مطوّلاً
+    var u = URL.createObjectURL(s.blob);
+    var w = window.open(u, '_blank');
+    if (!w) {
+      var a = document.createElement('a');
+      a.href = u; a.target = '_blank'; a.rel = 'noopener';
+      document.body.appendChild(a); a.click(); a.remove();
+    }
+    toast('اضغط مطوّلاً على الصورة واختار «حفظ في الصور»', 5200);
+    setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+  }
+
   function downloadFallback(s) {
     var a = document.createElement('a');
     var u = URL.createObjectURL(s.blob);
@@ -373,7 +423,23 @@
       state.grid = !state.grid;
       $('grid3').classList.toggle('hidden', !state.grid);
       btnGrid.classList.toggle('on', state.grid);
+      syncSeg('segGrid', state.grid ? 'on' : 'off');
       savePrefs();
+    });
+    var btnSettings = $('btnSettings');
+    if (btnSettings) btnSettings.addEventListener('click', function () {
+      $('settings').classList.remove('hidden');
+    });
+    bindSeg('segTheme', function (v) { state.theme = v; applyTheme(); });
+    bindSeg('segQuality', function (v) {
+      state.quality = v;
+      syncSeg('segQuality', v);
+      toast(v === 'mid' ? 'جودة الحفظ: متوسطة' : 'جودة الحفظ: عالية', 1400);
+    });
+    bindSeg('segGrid', function (v) {
+      state.grid = (v === 'on');
+      $('grid3').classList.toggle('hidden', !state.grid);
+      btnGrid.classList.toggle('on', state.grid);
     });
     btnTimer.addEventListener('click', function () {
       state.timer = state.timer === 0 ? 3 : state.timer === 3 ? 10 : 0;
@@ -384,6 +450,7 @@
     });
     intensityEl.addEventListener('input', function () {
       state.intensity = Number(intensityEl.value) / 100;
+      syncIntensityLabel();
       applyPreview();
       savePrefs();
     });
@@ -412,6 +479,13 @@
       if (document.hidden) stopCamera();
       else if (permEl.classList.contains('hidden')) startCamera();
     });
+    if (window.matchMedia) {
+      try {
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+          if (state.theme === 'auto') applyTheme();
+        });
+      } catch (e) {}
+    }
     window.addEventListener('beforeinstallprompt', function (e) {
       e.preventDefault();
       state.installEvent = e;
@@ -428,8 +502,11 @@
   /* ---------- إقلاع ---------- */
   function boot() {
     loadPrefs();
+    applyTheme();
+    syncSeg('segQuality', state.quality);
+    syncSeg('segGrid', state.grid ? 'on' : 'off');
+    syncIntensityLabel();
     filter = F.list.filter(function (f) { return f.id === state.filterId; })[0] || F.list[1];
-    grainLayer.style.backgroundImage = 'url(' + F.grainUrl() + ')';
     intensityEl.value = String(Math.round(state.intensity * 100));
     $('grid3').classList.toggle('hidden', !state.grid);
     btnGrid.classList.toggle('on', state.grid);
@@ -441,6 +518,25 @@
     startCamera();
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
       navigator.serviceWorker.register('sw.js').catch(function () {});
+    }
+    if (isIOS && !isStandalone) {
+      var hintBar = $('iosHint');
+      try {
+        if (hintBar && !localStorage.getItem('lamha-ios-hint')) {
+          hintBar.classList.remove('hidden');
+          $('iosHintClose').addEventListener('click', function () {
+            hintBar.classList.add('hidden');
+            try { localStorage.setItem('lamha-ios-hint', '1'); } catch (e) {}
+          });
+        }
+      } catch (e) {}
+    }
+    var splash = $('splash');
+    if (splash) {
+      setTimeout(function () {
+        splash.classList.add('gone');
+        setTimeout(function () { splash.remove(); }, 500);
+      }, 420);
     }
   }
 
